@@ -94,10 +94,29 @@ func main() {
 	w.Bind("apiSetClip", setClip)
 	br := &bridge{wait: map[int]chan string{}}
 	br.send = func(js string) { w.Dispatch(func() { w.Eval(js) }) }
-	w.Bind("apiAccess", func(level string) error { br.setAccess(level); return nil })
+	br.log.show = func(e record) {
+		b, _ := json.Marshal(e)
+		br.send("activity(" + string(b) + ")")
+	}
+	w.Bind("apiAccess", func(level string, changed bool) error {
+		br.setAccess(level)
+		if serving.Load() { // a second window does not serve agents, so its setting has no effect
+			k := "open"
+			if changed {
+				k = "access"
+			}
+			go br.log.write(record{Kind: k, Access: level})
+		}
+		return nil
+	})
+	w.Bind("apiLog", func() (string, error) { return recent(), nil })
+	w.Bind("apiLogFolder", func() error {
+		os.MkdirAll(trailDir(), 0o700)
+		return exec.Command("explorer.exe", trailDir()).Start()
+	})
 	w.Bind("apiReply", func(id int, answer string) error { br.reply(id, answer); return nil })
 	w.Bind("apiConnect", connectClaude)
-	go servePipe(func(r request) response { return br.handle(g, r) })
+	go servePipe(func(r request, pid uint32) response { return br.serve(g, r, pid) })
 	askBeforeClose(hwnd, func() bool {
 		n := g.running()
 		if n == 0 {

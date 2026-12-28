@@ -16,7 +16,12 @@ func TestTools(t *testing.T) {
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 {"jsonrpc":"2.0","id":"x","method":"tools/call","params":{"name":"read_pane","arguments":{"pane":"9"}}}
 {"jsonrpc":"2.0","id":4,"method":"what"}
-`), &out, func(r request) response { return response{Error: r.Tool + r.Args["pane"].(string)} })
+`), &out, func(r request) response {
+		if r.Tool == "hello" {
+			return response{}
+		}
+		return response{Error: r.Tool + r.Args["pane"].(string)}
+	})
 	l := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(l) != 4 {
 		t.Fatal(out.String())

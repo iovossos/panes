@@ -3,8 +3,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -87,9 +90,13 @@ func selftest() {
 			go br.reply(id, "error:no page here")
 			return
 		}
+		if strings.Contains(js, `"about"`) {
+			go br.reply(id, "PowerShell in test")
+			return
+		}
 		go br.reply(id, `{"panes":[{"id":"2","name":"PowerShell"}]}`)
 	}
-	go servePipe(func(r request) response { return br.handle(g, r) })
+	go servePipe(func(r request, pid uint32) response { return br.serve(g, r, pid) })
 	time.Sleep(200 * time.Millisecond)
 	r := callPipe(request{Tool: "list_panes"})
 	check("mcp off by default", strings.Contains(r.Error, "switched off"), r)
@@ -105,6 +112,46 @@ func selftest() {
 	check("mcp type", r.Error == "" && wait("2", "770"), r)
 	r = callPipe(request{Tool: "nonsense"})
 	check("mcp unknown", r.Error != "", r)
+	// the activity log: a real second process, as Claude would start it
+	child := exec.Command(me, "--mcp")
+	in, _ := child.StdinPipe()
+	said, _ := child.StdoutPipe()
+	child.Start()
+	fmt.Fprintln(in, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"robo\u202e","version":"7"}}}`)
+	fmt.Fprintln(in, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"type_in_pane","arguments":{"pane":"2","text":"echo audit-me"}}}`)
+	in.Close()
+	io.ReadAll(said)
+	child.Wait()
+	time.Sleep(500 * time.Millisecond)
+	var rs []record
+	json.Unmarshal([]byte(recent()), &rs)
+	kinds, last := "", record{}
+	for _, x := range rs {
+		if x.Agent != nil && x.Agent.Name == "robo" {
+			kinds += x.Kind + " "
+			if x.Kind == "call" {
+				last = x
+			}
+		}
+	}
+	check("log of one agent", kinds == "connect call done disconnect ", kinds, len(rs))
+	check("log says who and what", last.Args["text"] == "echo audit-me" && last.Pane == "PowerShell in test" && last.Agent.Version == "7" && strings.EqualFold(last.Agent.App, me), fmt.Sprintf("%+v %+v", last, last.Agent))
+	refused := 0
+	for _, x := range rs {
+		if x.Result == "refused" {
+			refused++
+		}
+	}
+	check("log keeps refusals", refused == 2, refused)
+	name := filepath.Join(trailDir(), time.Now().Format("2006-01")+".jsonl")
+	_, e0 := os.OpenFile(name, os.O_WRONLY, 0)
+	check("log cannot be changed by others", e0 != nil && os.Remove(name) != nil && os.Rename(name, name+"x") != nil, e0)
+	was := len(asked)
+	held := br.log.f
+	br.log.month, br.log.f = "", nil // cannot be opened again while the first handle holds it
+	r = callPipe(request{Tool: "open_pane", Args: map[string]any{"folder": d}})
+	check("no log, no action", strings.Contains(r.Error, "nothing was done") && len(asked) == was, r)
+	held.Close()
 	g.write("2", "exit\r")
 	check("exit noticed", wait("2", "<END>") && g.running() == 1, g.running())
 	cfg := filepath.Join(d, "c.json")
