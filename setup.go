@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -58,7 +59,7 @@ func setup(remove, quiet bool) {
 	exe, err := install()
 	if err != nil {
 		say("Panes could not be installed:\n\n"+err.Error(), 0x10)
-		return
+		os.Exit(1)
 	}
 	if say("Panes is installed. If it was already open, close it and open it again to get this version.\n\nOpen Panes now?", 0x4|0x40) == 6 && !quiet {
 		openOutside(exe)
@@ -85,17 +86,20 @@ func installFrom(me string) (string, error) {
 	if fileVersion(exe+".new") == "" {
 		return "", errors.New("the new version is not complete yet, try again in a moment")
 	}
-	os.Remove(exe + ".old")
-	if _, err := os.Stat(exe); err == nil { // Windows lets a running program be renamed, not overwritten
-		if err := os.Rename(exe, exe+".old"); err != nil {
+	// Windows lets a running program be renamed, not overwritten or deleted. Older copies may still run (the window, or
+	// the helper that Claude started), so every replaced copy gets a name of its own and is removed when it is free.
+	cleanOld(exe)
+	old := fmt.Sprintf("%s.%d.old", exe, time.Now().UnixNano())
+	if _, err := os.Stat(exe); err == nil {
+		if err := os.Rename(exe, old); err != nil {
 			return "", err
 		}
 	}
 	if err := os.Rename(exe+".new", exe); err != nil {
-		os.Rename(exe+".old", exe)
+		os.Rename(old, exe)
 		return "", err
 	}
-	os.Remove(exe + ".old")
+	cleanOld(exe)
 	if self, err := filepath.Abs(me); err == nil && !strings.EqualFold(self, exe) && !strings.HasPrefix(strings.ToLower(self), strings.ToLower(filepath.Dir(statePath()))) {
 		os.WriteFile(filepath.Join(filepath.Dir(statePath()), "first.txt"), []byte(filepath.Dir(filepath.Dir(self))), 0o644)
 		os.WriteFile(sourceFile(), []byte(self), 0o644)
@@ -121,6 +125,14 @@ func installFrom(me string) (string, error) {
 		editServer(filepath.Join(d, "claude_desktop_config.json"), exe, true)
 	}
 	return exe, nil
+}
+
+// cleanOld removes replaced copies that no longer run.
+func cleanOld(exe string) {
+	m, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), "Panes.exe*.old"))
+	for _, f := range m {
+		os.Remove(f)
+	}
 }
 
 func uninstall() error {

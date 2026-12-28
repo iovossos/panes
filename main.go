@@ -43,7 +43,7 @@ func main() {
 		log.SetOutput(f) // why the window could not start, if it could not
 	}
 	if e, err := os.Executable(); err == nil {
-		os.Remove(e + ".old") // left over from an update
+		cleanOld(e) // left over from an update
 	}
 	g := &manager{m: map[string]*session{}}
 	w := webview2.NewWithOptions(webview2.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(filepath.Dir(statePath()), "webview"),

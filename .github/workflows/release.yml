@@ -24,7 +24,18 @@ jobs:
         run: go build -trimpath -ldflags "-s -w -H windowsgui" -o PanesSetup.exe .
       - name: Test
         run: |
-          go test ./...
+          # a copy stamped 9.9.9 stands in for the next release
+          Copy-Item -Recurse . ..\next
+          Push-Location ..\next
+          (Get-Content update.go -Raw) -replace 'version = "[\d.]+"', 'version = "9.9.9"' | Set-Content update.go
+          (Get-Content app.rc -Raw) -replace '\d+,\d+,\d+,0', '9,9,9,0' | Set-Content app.rc
+          windres -O coff -o rsrc_windows_amd64.syso app.rc
+          if ($LASTEXITCODE) { exit 1 }
+          go build -ldflags "-H windowsgui" -o PanesSetup.exe .
+          if ($LASTEXITCODE) { exit 1 }
+          $env:PANES_NEXT = "$pwd\PanesSetup.exe"
+          Pop-Location
+          go test -v ./...
           if ($LASTEXITCODE) { exit 1 }
           go build -o selftest.exe .
           $env:PANES_SHELL = "cmd-real"

@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -61,6 +64,22 @@ func TestGitHubUpdate(t *testing.T) {
 	go u.watch(func(v string) { got <- v })
 	if v := <-got; v != "9.9.9" {
 		t.Fatal(v)
+	}
+	// two earlier copies still run and cannot be deleted; the update must work all the same
+	inst := filepath.Join(installDir(), "Panes.exe")
+	os.MkdirAll(installDir(), 0o755)
+	for _, n := range []string{inst, inst + ".old"} {
+		os.WriteFile(n, exe, 0o755)
+		c := exec.Command(n, "--mcp")
+		in, _ := c.StdinPipe()
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer c.Wait()
+		defer in.Close()
+	}
+	if runtime.GOOS == "windows" && os.Remove(inst+".old") == nil {
+		t.Log("this system lets a running program be deleted")
 	}
 	p, err := u.apply()
 	if err != nil || fileVersion(p) != "9.9.9" || source() != "" {
