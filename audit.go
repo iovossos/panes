@@ -234,6 +234,37 @@ func startedBy(pid uint32) string {
 	return ""
 }
 
+// inside names the programs started by a process, and by those in turn.
+func inside(pid uint32) []string {
+	out := []string{}
+	s, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return out
+	}
+	defer windows.CloseHandle(s)
+	kids := map[uint32][]windows.ProcessEntry32{}
+	e := windows.ProcessEntry32{}
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(s, &e); err == nil; err = windows.Process32Next(s, &e) {
+		kids[e.ParentProcessID] = append(kids[e.ParentProcessID], e)
+	}
+	seen := map[uint32]bool{pid: true}
+	for todo := []uint32{pid}; len(todo) > 0 && len(out) < 20; todo = todo[1:] {
+		_, born := process(todo[0])
+		for _, k := range kids[todo[0]] {
+			if _, b := process(k.ProcessID); seen[k.ProcessID] || b < born { // a number used again by Windows is no child
+				continue
+			}
+			seen[k.ProcessID] = true
+			todo = append(todo, k.ProcessID)
+			if n := windows.UTF16ToString(k.ExeFile[:]); !strings.EqualFold(n, "conhost.exe") {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
 func process(pid uint32) (path string, born int64) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {

@@ -83,7 +83,8 @@ func main() {
 	w.Bind("apiStart", func(id, dir, script string, c, r int) error { return g.start(id, dir, script, c, r) })
 	w.Bind("apiWrite", func(id, d string) error { g.write(id, d); return nil })
 	w.Bind("apiResize", func(id string, c, r int) error { g.resize(id, c, r); return nil })
-	w.Bind("apiStop", func(id string) error { go g.stop(id); return nil }) // closing can take a moment
+	w.Bind("apiStop", func(id string) error { go g.release(id)(); return nil }) // closing can take a moment
+	w.Bind("apiDetails", func(id string) (*details, error) { return g.details(id), nil })
 	w.Bind("apiList", list)
 	w.Bind("apiUp", func(d string) (string, error) { return up(d), nil })
 	w.Bind("apiFirst", func() (string, error) { return firstFolder(), nil })

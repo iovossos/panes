@@ -23,7 +23,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const version = "1.4.0" // keep in step with app.rc and the release tag
+const version = "1.5.0" // keep in step with app.rc and the release tag
 
 var latestURL = "https://api.github.com/repos/iovossos/panes/releases/latest"
 

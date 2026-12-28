@@ -17,6 +17,7 @@ import (
 // session is one real console (ConPTY) with a shell in it.
 type session struct {
 	id   string
+	at   time.Time
 	pty  *conpty.ConPty
 	mu   sync.Mutex
 	buf  []byte
@@ -89,7 +90,7 @@ func (g *manager) start(id, dir, script string, cols, rows int) error {
 	if err != nil {
 		return err
 	}
-	s := &session{id: id, pty: p}
+	s := &session{id: id, at: time.Now(), pty: p}
 	g.m[id] = s
 	go func() {
 		b := make([]byte, 32<<10)
@@ -142,14 +143,33 @@ func (g *manager) resize(id string, cols, rows int) {
 }
 
 // stop closes the console, which ends the shell and everything started in it.
-func (g *manager) stop(id string) {
+func (g *manager) stop(id string) { g.release(id)() }
+
+// release frees the id at once, so that a restart can use it again; the returned function closes the console.
+func (g *manager) release(id string) func() {
 	g.mu.Lock()
 	s := g.m[id]
 	delete(g.m, id)
 	g.mu.Unlock()
-	if s != nil {
-		s.once.Do(func() { s.pty.Close() })
+	return func() {
+		if s != nil {
+			s.once.Do(func() { s.pty.Close() })
+		}
 	}
+}
+
+type details struct {
+	PID     int      `json:"pid"`
+	Started int64    `json:"started"` // milliseconds
+	Inside  []string `json:"inside"`  // programs that run in the pane, the shell itself left out
+}
+
+func (g *manager) details(id string) *details {
+	s := g.get(id)
+	if s == nil {
+		return nil
+	}
+	return &details{PID: s.pty.Pid(), Started: s.at.UnixMilli(), Inside: inside(uint32(s.pty.Pid()))}
 }
 
 func (g *manager) running() int {

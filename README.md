@@ -4,6 +4,7 @@ Several PowerShell windows side by side in one tidy Windows app, with a folder e
 
 - Halves, thirds, four-way and more. Drag the dividers, drag a title to swap panes.
 - Double-click a `.bat`, `.cmd`, `.ps1`, `.py` or `.exe` to run it in a pane.
+- Every pane shows its id, such as `p3`, which is what agents call it. Right-click it in the list or on its title for details, renaming and more.
 - Remembers your setup. Nothing starts by itself.
 - Claude can look at your panes, or control them, through local MCP. Off until you switch it on.
 

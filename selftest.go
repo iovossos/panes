@@ -37,12 +37,14 @@ func selftest() {
 		fmt.Println(map[bool]string{true: "ok  ", false: "FAIL"}[ok], name, fmt.Sprint(info...))
 	}
 	d, _ := os.MkdirTemp("", "panes test's")
+	os.Setenv("LOCALAPPDATA", filepath.Join(d, "own settings")) // away from the real settings and log
+	os.MkdirAll(os.Getenv("LOCALAPPDATA"), 0o755)
 	bat := filepath.Join(d, "hello world.bat")
 	os.WriteFile(bat, []byte("@echo off\r\necho HELLO-%~n0\r\necho IN %cd%\r\n"), 0o644)
 	os.WriteFile(filepath.Join(d, "a.txt"), nil, 0o644)
 	os.Mkdir(filepath.Join(d, "zdir"), 0o755)
 	es, err := list(d)
-	check("list", err == nil && len(es) == 3 && es[0].Dir && es[1].Name == "a.txt" && !es[1].Run && es[2].Run, es)
+	check("list", err == nil && len(es) == 4 && es[0].Dir && es[1].Dir && es[2].Name == "a.txt" && !es[2].Run && es[3].Run, es)
 	dr, _ := list("")
 	check("drives", len(dr) > 0, dr)
 	check("up", up(`C:\a\b`) == `C:\a` && up(`C:\`) == "" && up("") == "")
@@ -79,6 +81,15 @@ func selftest() {
 	g.resize("2", 120, 40)
 	check("refuse", g.start("3", d, filepath.Join(d, "a.txt"), 80, 24) != nil && g.start("1", d, "", 80, 24) != nil && g.start("4", d+"nope", "", 80, 24) != nil)
 	check("running", g.running() == 2, g.running())
+	i := g.details("2")
+	check("details", i != nil && i.PID > 0 && time.Since(time.UnixMilli(i.Started)) < time.Minute && g.details("nope") == nil, fmt.Sprintf("%+v", i))
+	g.start("5", d, "", 80, 24)
+	shut := g.release("5")
+	check("an id can be used again at once", g.start("5", d, "", 80, 24) == nil && g.running() == 3, g.running())
+	shut()
+	g.write("5", "set /a 50+5\r")
+	check("the new pane is unharmed", wait("5", "55"), fmt.Sprintf("%q", seen["5"]))
+	g.stop("5")
 	// the MCP side, over the real pipe, with a stand-in for the page
 	br := &bridge{wait: map[int]chan string{}}
 	asked := []string{}
