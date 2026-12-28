@@ -1,0 +1,47 @@
+import asyncio,json
+from playwright.async_api import async_playwright
+s=open('ui/index.html').read()
+for k,f in(('/*XTERM_CSS*/','xterm.css'),('/*XTERM_JS*/','xterm.js'),('/*FIT_JS*/','addon-fit.js')): s=s.replace(k,open('ui/'+f).read())
+mock=r"""<script>
+window.L=[];window.ST=window.ST0||'';const F={'C:\\Users\\y\\Desktop\\test':[['backtest',1],['scanner',1],['tool.py',0,1],['notes.txt',0,0]],'C:\\Users\\y\\Desktop\\test\\scanner':[['prices',1],['start_scanner.bat',0,1],['scanner.py',0,1],['scanner.html',0,0]],'C:\\Users\\y\\Desktop\\test\\backtest':[['start_backtest.bat',0,1],['results.txt',0,0]],'':[['C:\\',1]]};
+const b64=t=>btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+window.apiList=async d=>{if(!(d in F))throw'nope';return F[d].map(([n,dd,r])=>({n,p:d+(d?'\\':'')+n,d:!!dd,r:!!r}))};window.apiFirst=async()=>'C:\\Users\\y\\Desktop\\test';window.apiUp=async d=>'';
+window.apiStart=async(id,dir,sc,c,r)=>{L.push(['start',id,dir,sc,c,r]);if(sc.includes('bad'))throw'Cannot run '+sc;setTimeout(()=>output([{id,d:b64(sc?'\x1b[92m'+sc.split('\\').pop()+'\x1b[0m\r\nScanning. Open scanner.html to watch.\r\n14:51 checked 412: Gatekeeper 409, Crowd 2, Momentum 1 | 189.58$\r\n':'PS '+dir+'> ')}]),50)};
+window.apiWrite=async(id,d)=>{L.push(['write',id,d]);output([{id,d:b64(d)}])};window.apiResize=async(...a)=>{L.push(['resize',...a])};window.apiStop=async id=>{L.push(['stop',id])};window.apiOpen=async p=>{L.push(['open',p])};window.apiSave=async x=>{ST=x};window.apiLoad=async()=>ST;window.apiGetClip=async()=>'pasted';window.apiSetClip=async x=>{L.push(['clip',x])};window.apiAccess=async x=>{L.push(['access',x])};window.apiReply=async(i,a)=>{L.push(['reply',i,a])};window.apiConnect=async()=>'Connected.';window.apiInfo=async()=>JSON.stringify({version:'1.2.0',build:22631,resume:window.RES||[]});window.apiUpdate=async x=>{L.push(['update',x])};
+</script>"""
+open('/tmp/ui.html','w').write(s.replace('</head>',mock+'</head>',1))
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox']); c=await b.new_context(viewport=dict(width=1400,height=820)); g=await c.new_page(); errs=[]; g.on('pageerror',lambda e:errs.append(str(e)))
+        await g.goto('file:///tmp/ui.html'); await g.wait_for_timeout(500); ev=g.evaluate; log=lambda:ev('L')
+        await g.screenshot(path='/tmp/u0.png')
+        await g.click('.row.dir:has-text("scanner")'); await g.wait_for_timeout(150); await g.dblclick('.row.run:has-text("start_scanner")'); await g.wait_for_timeout(400)
+        st=[x for x in await log() if x[0]=='start']; assert st[0][2].endswith('test\\scanner') and st[0][3].endswith('start_scanner.bat') and st[0][4]>30,st
+        await g.click('.row.dir:has-text("backtest")'); await g.wait_for_timeout(150); await g.dblclick('.row.run:has-text("start_backtest")'); await g.wait_for_timeout(300)
+        assert await ev('S.slots.filter(Boolean).length')==2
+        await g.dblclick('.row.run:has-text("start_scanner")'); await g.wait_for_timeout(200); assert 'already running' in await g.inner_text('#toast') and len([x for x in await log() if x[0]=='start'])==2
+        await g.click('#new'); await g.wait_for_timeout(300); await g.click('#new'); await g.wait_for_timeout(500); assert await ev('S.lay.join()')=='2,2'
+        await g.keyboard.type('dir'); await g.keyboard.press('Control+c'); await g.keyboard.press('Control+v'); await g.wait_for_timeout(200); w=''.join(x[2] for x in await log() if x[0]=='write'); assert w=='dir\x03pasted',repr(w)
+        r0=len([x for x in await log() if x[0]=='resize']); q=await g.locator('.gx').bounding_box(); await g.mouse.move(q['x']+4,q['y']+200); await g.mouse.down(); await g.mouse.move(q['x']+180,q['y']+200,steps=5); await g.mouse.up(); await g.wait_for_timeout(300); assert await ev('S.cw[0]>S.cw[1]') and len([x for x in await log() if x[0]=='resize'])>r0
+        await g.screenshot(path='/tmp/u1.png')
+        await g.click('#layb'); await g.wait_for_timeout(300); await g.screenshot(path='/tmp/u3.png'); await g.click('.lay >> nth=4'); await g.wait_for_timeout(300); assert await ev('Object.keys(S.ses).length')==4 and 'in background' in await g.inner_text('#list'); assert not [x for x in await log() if x[0]=='stop']
+        a=await ev('[...S.slots]'); await g.locator('.head').nth(0).drag_to(g.locator('.slot').nth(2)); await g.wait_for_timeout(300); z=await ev('[...S.slots]'); assert (a[0],a[2])==(z[2],z[0]),(a,z)
+        await g.locator('.head').nth(1).dblclick(); await g.wait_for_timeout(200); assert await g.locator('.slot').count()==1; await g.locator('.head').nth(0).dblclick()
+        await g.click('#ai'); await g.wait_for_timeout(150); await g.screenshot(path='/tmp/u2.png'); await g.click('#menu .it >> nth=2'); assert ['access','full'] in await log()
+        for i,(t,x) in enumerate([('list_panes',{}),('open_pane',{'script':'C:\\x\\bad.bat'}),('open_pane',{'folder':'C:\\Users\\y\\Desktop\\test'}),('set_layout',{'layout':'six'}),('restart_pane',{'pane':'nope'}),('stop_pane',{'pane':z[1]})]): await ev(f'mcp({i},{json.dumps(t)},{json.dumps(x)})')
+        await g.wait_for_timeout(1700); R={x[1]:x[2] for x in await log() if x[0]=='reply'}; assert len(R)==6 and R[1].startswith('error:') and json.loads(R[2])['note']=='Opened' and R[4].startswith('error:') and 'stopped' in R[5] and len(json.loads(R[0])['panes'])==4,R
+        x=g.locator('.head button[aria-label=Close]').first; n=await ev('Object.keys(S.ses).length'); await x.click(); assert await ev('Object.keys(S.ses).length')==n; await g.locator('.head button.sure').click(); assert await ev('Object.keys(S.ses).length')==n-1
+        i=await ev('S.slots.find(x=>x&&S.ses[x].st==="run")'); await ev(f'output([{{id:"{i}",end:true}}])'); assert await ev(f'S.ses["{i}"].st')=='done'; await g.wait_for_timeout(300); print('END:',repr(await ev(f'text(S.ses["{i}"],4)')), await ev(f'S.ses["{i}"].term.cols'))
+        k=await ev('S.slots.find(x=>x&&S.ses[x].st==="run")'); long='START-'+'abcdefghij'*14+'-END'
+        await ev(f'output([{{id:"{k}",d:btoa("\\r\\n{long}\\r\\n")}}])'); await g.wait_for_timeout(200); await g.set_viewport_size(dict(width=760,height=690)); await g.wait_for_timeout(500)
+        await ev(f'mcp(77,"read_pane",{{pane:"{k}",lines:5}})'); await g.wait_for_timeout(200); assert long in [x for x in await log() if x[0]=='reply'][-1][2],'text lost when narrowed'
+        fitok=await ev('[...document.querySelectorAll(".host")].every(h=>{const a=h.querySelector(".xterm-screen").getBoundingClientRect(),b=h.getBoundingClientRect();return a.right<=b.right-8&&a.bottom<=b.bottom+1})'); assert fitok,'text under the scrollbar'
+        wrap=await ev('[...document.querySelectorAll("#bar button")].every(b=>b.offsetHeight<=32&&b.getBoundingClientRect().right<=innerWidth)'); assert wrap; await g.screenshot(path='/tmp/u4.png'); await g.set_viewport_size(dict(width=1400,height=820))
+        await ev('updateReady("1.3.0")'); await g.click('#upd'); await g.wait_for_timeout(200); await g.screenshot(path='/tmp/u5.png'); await g.click('#menu .it >> nth=0'); await g.wait_for_timeout(200); assert any(x[0]=='update' and k in x[1] for x in await log())
+        await g.wait_for_timeout(600); saved=await ev('ST'); g2=await c.new_page(); g2.on('pageerror',lambda e:errs.append('2:'+str(e))); await g2.add_init_script('window.ST0='+json.dumps(saved)); await g2.goto('file:///tmp/ui.html'); await g2.wait_for_timeout(500)
+        assert not [x for x in await g2.evaluate('L') if x[0]=='start'] and await g2.locator('text=Nothing starts by itself').count()>0; assert ['access','full'] in await g2.evaluate('L')
+        g3=await c.new_page(); g3.on('pageerror',lambda e:errs.append('3:'+str(e))); await g3.add_init_script('window.RES='+json.dumps([k])+';window.ST0='+json.dumps(saved)); await g3.goto('file:///tmp/ui.html'); await g3.wait_for_timeout(700); assert [x[1] for x in await g3.evaluate('L') if x[0]=='start']==[k]
+        print('ui ok',errs); await b.close()
+asyncio.run(main())
+from PIL import Image
+a=[Image.open(f'/tmp/u{i}.png').convert('RGB') for i in(1,3,5,4)]; o=Image.new('RGB',(2160,1640)); o.paste(a[0],(0,0)); o.paste(a[1],(0,820)); o.paste(a[3],(1400,0)); o.paste(a[2].crop((640,0,1400,820)),(1400,820)); o.save('/tmp/u.png')
